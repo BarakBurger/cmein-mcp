@@ -31,7 +31,91 @@ export const SCOPES = {
   my_generations: 'photos:read',
   find_scene: 'scenes:read',
   request_credits_back: 'support:write',
+  first_date_review: 'reviews:write',
+  pickup_review: 'reviews:write',
+  is_he_serious: 'reviews:write',
+  get_review: 'reviews:write',
 } as const;
+
+/**
+ * The three reviews, by their path on cmein.com and under /api/mcp. Each one is the same review the
+ * site runs, through the same service and free caps; only the identity differs (the account, never
+ * the IP, since every call from here shares this host's one address).
+ */
+const REVIEWS = {
+  first_date_review: { path: 'first-date-review', name: 'First date review' },
+  pickup_review: { path: 'pickup-review', name: 'Pickup review' },
+  is_he_serious: { path: 'is-he-serious', name: 'Is he serious?' },
+} as const;
+type ReviewKind = keyof typeof REVIEWS;
+
+/**
+ * How long a call waits for the review before handing back a run id. Reviews take 20 to 45 seconds
+ * (local runs, December 2026), and clients give up on a tool call somewhere past a minute, so the
+ * wait stops short of that and get_review picks up the rest.
+ */
+const WAIT_MS = 45_000;
+const POLL_MS = 3_000;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/**
+ * What the first call answers: nothing sent, here is what would be, ask the person.
+ *
+ * Always free. Through the connector these reviews use the account's free daily reviews and never
+ * spend credits (Anthropic's directory does not accept connectors that execute financial transactions
+ * for users). With none left, the server refuses and names the page on cmein.com to go on there.
+ */
+function confirmFirst(kind: ReviewKind, r: any): ToolResult {
+  const cost = 'It is free: it uses one of the free daily reviews on this account. No credits are spent.';
+  const lines = [
+    r.previousCodeReason ? `${r.previousCodeReason}\n` : '',
+    `Nothing has been sent yet. Before running the ${REVIEWS[kind].name}, show the person this and ask:`,
+    `- ${cost}`,
+    `- Sent: ${(r.sends ?? []).join('; ')}.`,
+    `- ${r.sendsTo}`,
+    '',
+    'Only if they say yes, call this tool again with exactly the same text and confirm_code set to the ' +
+      'code below. Never confirm on their behalf. The code lasts 10 minutes.',
+    `confirm_code: ${r.confirmCode}`,
+  ];
+  return text(lines.filter((l, i) => i > 0 || l).join('\n'), { structuredContent: r });
+}
+
+/** The finished review, handed over as the site produced it. */
+function finished(kind: ReviewKind, r: any): ToolResult {
+  return text(
+    `CMeIn's review (${REVIEWS[kind].name}). Give it to the person in plain words, keeping its ` +
+      'verdict and its reasons; do not soften it, and do not add a score it did not give. If it ' +
+      'carries a safety note, include it.\n\n' +
+      JSON.stringify(r.review, null, 2) +
+      `\n\nIt is also saved in their CMeIn account: ${ORIGIN}/${REVIEWS[kind].path}`,
+    { structuredContent: { kind, runId: r.runId, review: r.review } },
+  );
+}
+
+/** Wait for a run, up to WAIT_MS, and say what became of it. */
+async function await_(caller: Caller, kind: ReviewKind, runId: string): Promise<ToolResult> {
+  const until = Date.now() + WAIT_MS;
+  for (;;) {
+    const r = await call(caller, 'GET', `/${REVIEWS[kind].path}/result/${encodeURIComponent(runId)}`);
+    if (r.review) return finished(kind, r);
+    if (r.error) return text(String(r.error), { isError: true, structuredContent: r });
+    if (Date.now() + POLL_MS > until) {
+      return text(
+        `The ${REVIEWS[kind].name} is still being written. Call get_review with kind "${kind}" and ` +
+          `run_id "${runId}" in about 20 seconds. That uses no further free review.`,
+        { structuredContent: { kind, runId, status: r.status } },
+      );
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+async function review(caller: Caller, kind: ReviewKind, body: Record<string, unknown>): Promise<ToolResult> {
+  const r = await call(caller, 'POST', `/${REVIEWS[kind].path}/review`, body);
+  if (r.confirmationRequired) return confirmFirst(kind, r);
+  return await_(caller, kind, String(r.runId));
+}
 
 export type AuthedTool = keyof typeof SCOPES;
 export const AUTHED_TOOLS = Object.keys(SCOPES) as AuthedTool[];
@@ -131,6 +215,39 @@ export async function run(tool: AuthedTool, caller: Caller, args: any): Promise<
           batchId: args?.generationId ?? null,
         });
         return text(String(r.message ?? 'Your request reached CMeIn.'), { structuredContent: r });
+      }
+
+      case 'first_date_review':
+        return await review(caller, tool, {
+          story: args?.story,
+          label: args?.label ?? null,
+          confirmCode: args?.confirm_code ?? null,
+        });
+
+      case 'pickup_review':
+        return await review(caller, tool, {
+          opener: args?.opener,
+          story: args?.story,
+          venue: args?.venue ?? null,
+          duration: args?.duration ?? null,
+          ending: args?.ending ?? null,
+          label: args?.label ?? null,
+          confirmCode: args?.confirm_code ?? null,
+        });
+
+      case 'is_he_serious':
+        return await review(caller, tool, {
+          story: args?.story ?? null,
+          messages: args?.messages ?? null,
+          himName: args?.his_name ?? null,
+          label: args?.label ?? null,
+          confirmCode: args?.confirm_code ?? null,
+        });
+
+      case 'get_review': {
+        const kind = String(args?.kind ?? '') as ReviewKind;
+        if (!(kind in REVIEWS)) return text('kind must be first_date_review, pickup_review or is_he_serious.', { isError: true });
+        return await await_(caller, kind, String(args?.run_id ?? ''));
       }
     }
   } catch (e: any) {

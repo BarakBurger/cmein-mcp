@@ -82,7 +82,7 @@ export function protectedResourceMetadata() {
     // photos:write is deliberately absent. The server still defines and enforces it, but no tool
     // here uses it, and a consent screen that asks for a permission nothing exercises is asking for
     // more than it needs.
-    scopes_supported: ['credits:read', 'photos:read', 'scenes:read', 'support:write'],
+    scopes_supported: ['credits:read', 'photos:read', 'scenes:read', 'support:write', 'reviews:write'],
     bearer_methods_supported: ['header'],
     resource_documentation: `${ISSUER}/mcp`,
   };

@@ -56,6 +56,28 @@ export const PAGES = {
     path: '/best-angle',
     about: 'how to choose which photo to lead with, what a photographer actually judges in a portrait, and the free tool that scores and ranks up to six of your photos',
   },
+  // Server-rendered guide prose like bestAngle. Asked of an assistant as "is he serious about me"
+  // or "is he a player" long before anyone goes looking for a tool.
+  isHeSerious: {
+    path: '/is-he-serious',
+    about: 'for women dating men: how to tell whether he wants something real or something short, what counts as a signal and what does not, and the free read of a date or his messages',
+  },
+  // The three tools for men on the dating side. Prerendered guide prose like the two above, and
+  // asked of an assistant as "how did my date go" or "how do I start talking to her" long before
+  // anyone looks for a tool. The two reviews can also be run from here, signed in: first_date_review
+  // and pickup_review. Practice is a back-and-forth, so it stays on the site.
+  firstDateReview: {
+    path: '/first-date-review',
+    about: 'for men: how to read how a first date really went, what the signs of interest are and are not, what to do next, and the free review of the date',
+  },
+  pickupReview: {
+    path: '/pickup-review',
+    about: 'for men: how to read an approach after walking over to a woman, what went right or wrong, and the free review of it',
+  },
+  firstDatePractice: {
+    path: '/first-date-practice',
+    about: 'for men: rehearsing a first date before going, what to talk about, and the free practice session on the site',
+  },
   terms: { path: '/terms', about: 'the terms of service' },
   privacy: { path: '/privacy', about: 'the privacy policy — what is collected and what happens to uploaded photos' },
 } as const;

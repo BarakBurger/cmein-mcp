@@ -17,10 +17,40 @@
 
 Connect [CMeIn](https://cmein.com) to your AI assistant. Ask about dating-profile photos and get
 answers from what CMeIn has actually written, with the source links. Connect your account and your
-assistant can check your credits, see what you have made, and find the next scene to shoot.
+assistant can check your credits, see what you have made, find the next scene to shoot, and run
+CMeIn's dating reviews: how a first date really went, how an approach went, and whether he is
+serious.
 
 CMeIn turns a handful of ordinary phone photos of you into realistic, candid photos of you out in
 the world: at a cafe, on a hike, at a friend's dinner. No studio headshots, no beauty filter.
+
+## What CMeIn makes
+
+Photos of you that look like a friend took them, and that still look like you.
+
+- **Your face, kept.** CMeIn holds your face, features and proportions steady. No skin smoothing,
+  no slimming, no teeth whitening, no studio lighting. The test it is built against is simple:
+  would someone meeting you for the first time recognise you from the photo, with no surprise?
+- **From ordinary phone photos.** Two is the minimum, from different angles. The app checks your
+  uploads against five key poses (straight on, turned left and right, and both profiles) and points
+  out the missing ones, because more angles make a better likeness. Plain snapshots from different
+  days work better than a polished set from one shoot.
+- **Candid, not posed.** Real settings, ordinary light, phone-shot framing, natural skin texture.
+  Over 4,500 scenes: travel and outdoors, cafes, food, sport, beach, pets, nightlife, music,
+  celebrations, or describe your own. The photos come back in minutes, while you wait.
+- **When one does not look like you,** say so. CMeIn tells you which reference photo caused it,
+  and under its [policy](https://cmein.com/refund-policy) a photo that does not reasonably resemble
+  you can get its credits back as a retry credit.
+- **Your photos stay yours.** Reference photos are used to make your photos and nothing else: not
+  sold, not published, not used to train models for anyone else. Generated photos are private to
+  your account, and deleting the account deletes all of it.
+- **Allowed on dating apps** when the photos are of you. What gets accounts removed is someone
+  else's face, or a photo that misrepresents who you are.
+- **No subscription.** Credit packs, priced on the [pricing page](https://cmein.com/pricing), which
+  `cmein_pricing` reads live.
+
+Photos are made in the [app](https://cmein.com), not through this connector. The connector is for
+advice, your account, and the dating reviews.
 
 ## Quick start
 
@@ -54,8 +84,9 @@ Then ask it something:
 - *"Are AI dating photos catfishing?"*
 - *"What does CMeIn cost?"*
 - *"Find me a CMeIn scene in a cafe"* (asks you to sign in to CMeIn once)
+- *"Here is how my first date went. How did I really do?"* (signed in)
 
-The six public tools work straight away. The four account tools ask you to sign in to CMeIn once,
+The six public tools work straight away. The eight account tools ask you to sign in to CMeIn once,
 on one approval screen that lists exactly what you are granting.
 
 ## See it work
@@ -111,21 +142,42 @@ One approval screen on cmein.com lists exactly what you are granting.
 | `my_generations` | "What have I generated lately?" | `photos:read` |
 | `find_scene` | "Find me a CMeIn scene in a cafe" | `scenes:read`, searches over 4,500 scenes |
 | `request_credits_back` | "Ask CMeIn for credits back, it does not look like me" | `support:write`, opens a request a person answers |
+| `first_date_review` | "Here is how my first date went. How did I do?" | `reviews:write`, how it went, what she was signalling, what to do next |
+| `pickup_review` | "I walked over to a woman at a cafe. How did it go?" | `reviews:write`, how the approach went and what to change |
+| `is_he_serious` | "Is he serious about me? Here are our messages" | `reviews:write`, whether he wants something real or short, from a date, messages or both |
+| `get_review` | (used by the assistant) | `reviews:write`, collects a review that took longer than one call |
+
+#### The dating reviews
+
+The same reviewer that runs on [cmein.com/first-date-review](https://cmein.com/first-date-review),
+[/pickup-review](https://cmein.com/pickup-review) and [/is-he-serious](https://cmein.com/is-he-serious).
+
+- **Free.** They use the free reviews your account gets each day. Through this connector they never
+  spend credits. When today's free ones are used, the tool says so and links the page, where you
+  can carry on with credits yourself.
+- **Asked first.** Before anything is sent, your assistant shows you what will go to CMeIn's AI
+  providers (Microsoft Azure OpenAI and OpenAI) and asks. The review runs only after you say yes,
+  and only on the exact text you were shown.
+- **Saved to your account**, where you can find and delete it on the review's page.
+- **First date practice** is a back-and-forth rehearsal, so it stays on
+  [its page](https://cmein.com/first-date-practice). `cmein_info` can describe it.
 
 ### What it does not do
 
 - **It does not generate photos.** That happens in the [app](https://cmein.com).
 - **Your photographs never pass through it.** "What have I made" answers with scenes and dates, not
   images. Routing your pictures through another company's chat logs buys you nothing.
-- **It cannot spend your credits.** There is no write scope for photos, by design.
+- **It cannot spend your credits.** There is no write scope for photos, and the dating reviews run
+  only on your free daily reviews, by design.
 
 ## Tool reference
 
 <details>
-<summary>Parameters and limits for all ten tools</summary>
+<summary>Parameters and limits for all fourteen tools</summary>
 
-Read from the live server's `tools/list`. Read-only tools change nothing; the two that write send a
-message to a person at CMeIn and nothing else.
+Read from the server's `tools/list`. Read-only tools change nothing. `contact_us` and
+`request_credits_back` send a message to a person at CMeIn; the three reviews send your text to the
+reviewer after you confirm, and use one free review each.
 
 | Tool | Parameters | Read-only |
 |---|---|---|
@@ -133,12 +185,16 @@ message to a person at CMeIn and nothing else.
 | `cmein_pricing` | none | yes |
 | `see_examples` | none | yes |
 | `find_video` | `about` string, up to 300 chars, empty for the newest; `limit` 1 to 5, default 3 | yes |
-| `cmein_info` | `topic`, required: `pricing`, `examples`, `faq`, `about`, `refund`, `careers`, `guides`, `terms`, `privacy` | yes |
+| `cmein_info` | `topic`, required: `pricing`, `examples`, `faq`, `about`, `refund`, `careers`, `guides`, `bestAngle`, `isHeSerious`, `firstDateReview`, `pickupReview`, `firstDatePractice`, `terms`, `privacy` | yes |
 | `contact_us` | `email`, `subject`, `message` required (255, 200, 5000 chars); `name` optional | no, sends a message |
 | `my_credits` | none | yes |
 | `my_generations` | `limit` 1 to 25, default 10 | yes |
 | `find_scene` | `q` place, activity or setting, up to 80 chars; `limit` 1 to 40, default 12 | yes |
 | `request_credits_back` | `reason` required, up to 5000 chars; `generationId` optional, from `my_generations` | no, opens a request |
+| `first_date_review` | `story` 250 to 8000 chars, required; `label` optional; `confirm_code` from the preview | no, uses one free review |
+| `pickup_review` | `opener` 3 to 300 chars and `story` 200 to 5000 chars, required; `venue`, `duration`, `ending` optional, from fixed lists; `label`; `confirm_code` | no, uses one free review |
+| `is_he_serious` | `story` 250 to 8000 chars and/or `messages` 200 to 12000 chars; `his_name` optional; `label`; `confirm_code` | no, uses one free review |
+| `get_review` | `kind` (one of the three) and `run_id`, both required | yes |
 
 Ask your assistant to list the tools to see the exact schemas it received.
 
@@ -177,6 +233,7 @@ index is built, then 200.
 | `BLOG_SYNC_MINUTES` | `60` | how often the article copy refreshes |
 | `PAGE_CACHE_MINUTES` | `30` | how long a fetched page is reused |
 | `VIDEO_SYNC_MINUTES` | `180` | how often the video feed refreshes |
+| `YOUTUBE_API_KEY` | unset | films from the YouTube Data API; unset, or when it fails, from the RSS feed |
 
 A self-hosted copy serves the public tools fine. The account tools are meant for the hosted
 address: CMeIn issues tokens for `https://mcp.cmein.com/mcp` only.

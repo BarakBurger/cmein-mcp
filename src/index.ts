@@ -1,19 +1,21 @@
 /**
  * CMeIn's MCP server.
  *
- * Ten tools in two halves, and the split is the design rather than a stage of it.
+ * Fourteen tools in two halves, and the split is the design rather than a stage of it.
  *
  * Six need no account at all: what makes a profile photo work, what it costs, what the output looks
  * like, is there a film about this, what are the terms, and can I talk to a human. That half is the
  * front door — someone who connects CMeIn and is told "sign in first" leaves, and someone who gets a
  * real answer stays — so it stays open permanently rather than being a phase we grew out of.
  *
- * Four work on the person's own account behind OAuth: their credits, their generations, the scene
- * catalogue, and asking for credits back. A request for one of those gets a 401
- * carrying the challenge, which is what starts the authorisation flow; see auth.ts.
+ * Eight work on the person's own account behind OAuth: their credits, their generations, the scene
+ * catalogue, asking for credits back, and the three dating reviews (first date, pickup, "Is he
+ * serious?") with get_review to collect a slow one. A request for one of those gets a 401 carrying
+ * the challenge, which is what starts the authorisation flow; see auth.ts.
  *
  * Nothing here reaches into the product app beyond its public surface — the blog API, the rendered
- * information pages, and one anonymous contact endpoint built for this.
+ * information pages, and one anonymous contact endpoint built for this. The stages after this one
+ * are in docs/mcp-server-spec.md.
  */
 import express from 'express';
 import { randomUUID } from 'node:crypto';
@@ -71,8 +73,13 @@ function buildServer(caller: Caller | null): McpServer {
         'my_generations, find_scene and request_credits_back. find_scene is for recommending — ' +
         'describe what someone is after and it finds the scenes that fit. Generating the photo ' +
         'itself is done in the app and is not available through these tools.\n\n' +
-        'Answers from the articles and pages carry a source link — keep it. Tools that act on a ' +
-        "person's own photos and credits need an account and are not available yet.",
+        "Three run CMeIn's dating reviews on the signed-in account: first_date_review and " +
+        'pickup_review for men, is_he_serious for women reading a man. They use the free daily reviews ' +
+        'on the account and never spend credits; with none left, they say where to go on. The first call only previews and sends nothing: show the ' +
+        'person the preview, and call again with its confirm_code only after they say yes. ' +
+        'get_review picks up one that took longer than the call. First date practice is a ' +
+        'back-and-forth and stays on the site; cmein_info("firstDatePractice") describes it.\n\n' +
+        'Answers from the articles and pages carry a source link — keep it.',
     },
   );
 
@@ -395,6 +402,80 @@ function buildServer(caller: Caller | null): McpServer {
       generationId: z.string().uuid().optional().describe('The generation it is about, from my_generations.'),
     },
     { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
+
+  // The three reviews. Each one is CMeIn's own reviewer, the same one the site runs, on the same
+  // free daily allowance. Free only from here: no credits are ever spent through the connector,
+  // because Anthropic's directory does not accept connectors that execute financial transactions
+  // for users. With no free review left the tool says so and names the page to go on with credits.
+  // Every one answers its first call with a preview (what is sent to which AI provider) and runs
+  // only when called again with the code from that preview: the site's consent box, for a person
+  // who is not looking at the site.
+  const confirmCode = z.string().max(4000).optional().describe(
+    'Leave empty on the first call. After the person has seen the preview and said yes, the confirm_code it gave.');
+  const label = z.string().max(80).optional().describe('A name for this one, to find it later in the account ("Dana, Thursday").');
+  const reviewAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+
+  authed('first_date_review', 'Review a first date',
+    'For a man after a first date: CMeIn reads his account of the date and says how it really went, ' +
+    'what she was signalling, what he did well and badly, and what to do next. Free: uses the free ' +
+    'daily reviews on the account, never credits. The first call only previews (what is sent where) ' +
+    'and sends nothing; it runs when called again with confirm_code after the person agrees. Takes 20 ' +
+    'to 45 seconds.',
+    {
+      story: z.string().min(250).max(8000).describe(
+        'The date in his own words, as he told it: where, what was said and done, how it ended, what happened after. At least 250 characters.'),
+      label,
+      confirm_code: confirmCode,
+    },
+    reviewAnnotations);
+
+  authed('pickup_review', 'Review an approach',
+    'For a man who walked over to a woman he did not know: CMeIn reads what he opened with and what ' +
+    'happened, and says how it went, how she probably felt afterwards, and what to change. Free: uses ' +
+    'the free daily reviews on the account, never credits. The first call only previews (what is sent ' +
+    'where) and sends nothing; it runs when called again with confirm_code after the person agrees. ' +
+    'Takes 20 to 45 seconds.',
+    {
+      opener: z.string().min(3).max(300).describe('The first thing he said, as close to word for word as he remembers.'),
+      story: z.string().min(200).max(5000).describe('What happened from there, in his words. At least 200 characters.'),
+      venue: z.enum(['street', 'bar', 'cafe', 'gym', 'shop', 'transport', 'party', 'campus', 'other']).optional()
+        .describe('Where it happened.'),
+      duration: z.enum(['under-a-minute', 'few-minutes', 'ten-to-twenty', 'longer']).optional()
+        .describe('How long the conversation lasted.'),
+      ending: z.enum(['date-set', 'number', 'social', 'nothing-asked', 'she-said-no', 'we-parted']).optional()
+        .describe('How it ended.'),
+      label,
+      confirm_code: confirmCode,
+    },
+    reviewAnnotations);
+
+  authed('is_he_serious', 'Is he serious?',
+    'For a woman dating a man: CMeIn reads his signals and says whether he looks like he wants something ' +
+    'real or something short, how settled that is, what is not a sign either way, and what would settle ' +
+    'it, with a safety note when one is needed. No score on him. Give the story of a date, the messages ' +
+    'between them, or both. The messages are his words as well as hers, so say that to her before ' +
+    'sending them. Free: uses the free daily reads on the account, never credits. The first call only ' +
+    'previews (what is sent where) and sends nothing; it runs when called again with confirm_code ' +
+    'after she agrees. Takes 20 to 45 seconds.',
+    {
+      story: z.string().min(250).max(8000).optional().describe(
+        'What happened on the date, in her words: what he said and did, how it ended, what came after. At least 250 characters.'),
+      messages: z.string().min(200).max(12000).optional().describe(
+        'The conversation as text, his lines and hers, most recent part if it is long. At least 200 characters.'),
+      his_name: z.string().max(60).optional().describe('The name his lines carry in the messages, so the read knows which are his.'),
+      label,
+      confirm_code: confirmCode,
+    },
+    reviewAnnotations);
+
+  authed('get_review', 'Fetch a review still being written',
+    'Picks up a first_date_review, pickup_review or is_he_serious that was still being written when its ' +
+    'call returned. Charges nothing.',
+    {
+      kind: z.enum(['first_date_review', 'pickup_review', 'is_he_serious']).describe('Which review it was.'),
+      run_id: z.string().uuid().describe('The run_id the review call returned.'),
+    },
+    { readOnlyHint: true, openWorldHint: true });
 
   return server;
 }
